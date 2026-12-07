@@ -11,8 +11,13 @@ import numpy as np
 class CoverageGrid:
     """Square-cell grid over a rectangular arena.
 
-    Each cell stores the time it was first seen (NaN = never seen).
-    A cell counts as seen when its centre lies within a sensor footprint.
+    Each cell stores the time it was first seen and the time it was last seen
+    (NaN = never seen). A cell counts as seen when its centre lies within a
+    sensor footprint.
+
+    first_seen answers "has this ever been searched?" (classic coverage %).
+    last_seen answers "how stale is our picture here?" (fresh coverage), which
+    is what drops when a drone dies and its area stops being revisited.
     """
 
     def __init__(self, width: float, height: float, cell_size: float):
@@ -24,6 +29,7 @@ class CoverageGrid:
         self.nx = int(np.ceil(width / cell_size))
         self.ny = int(np.ceil(height / cell_size))
         self.first_seen = np.full((self.ny, self.nx), np.nan)
+        self.last_seen = np.full((self.ny, self.nx), np.nan)
         # Cell centres, shape (ny, nx)
         xs = (np.arange(self.nx) + 0.5) * cell_size
         ys = (np.arange(self.ny) + 0.5) * cell_size
@@ -42,11 +48,12 @@ class CoverageGrid:
     def mark_footprint(self, x: float, y: float, radius: float, t: float) -> int:
         """Mark cells whose centre is within `radius` of (x, y) as seen at time t.
 
-        Returns the number of newly seen cells.
+        Returns the number of newly seen cells (never seen before).
         """
         inside = (self._cx - x) ** 2 + (self._cy - y) ** 2 <= radius ** 2
         new = inside & np.isnan(self.first_seen)
         self.first_seen[new] = t
+        self.last_seen[inside] = t
         return int(new.sum())
 
     def seen_mask(self) -> np.ndarray:
@@ -55,3 +62,9 @@ class CoverageGrid:
     def coverage(self) -> float:
         """Fraction of cells seen at least once, in [0, 1]."""
         return float(self.seen_mask().sum()) / self.n_cells
+
+    def fresh_coverage(self, t: float, horizon: float) -> float:
+        """Fraction of cells seen within the last `horizon` seconds before time t."""
+        with np.errstate(invalid="ignore"):   # NaN comparisons are False, which is what we want
+            fresh = self.last_seen >= t - horizon
+        return float(fresh.sum()) / self.n_cells
