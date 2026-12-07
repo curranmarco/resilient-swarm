@@ -1,7 +1,8 @@
 """Hand-scripted sweep plans used to exercise the simulator in Week 1.
 
-This is NOT the Week 2 baseline allocator (that lives in swarm/); it is the
-simplest plan that proves drones can sweep the arena and find the target.
+This is NOT the Week 2 baseline allocator (that is swarm.partition.StaticPartition);
+it is the simplest plan that proves drones can sweep the arena and find the target.
+Kept so the Week 1 demo and tests still run unchanged.
 """
 from __future__ import annotations
 
