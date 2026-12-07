@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from swarm.metrics import summarise_run, time_to_threshold
+from swarm.metrics import recovery_time, summarise_failure, summarise_run, time_to_threshold
 from swarm.world import CoverageGrid
 
 
@@ -56,3 +56,28 @@ def test_summary_without_detections_uses_nan_not_zero():
 def test_summary_rejects_mismatched_series():
     with pytest.raises(ValueError):
         summarise_run([0, 10], [0.1], [0.1, 0.2], [])
+
+
+# --- Week 3: post-failure metrics -------------------------------------------
+
+
+def test_recovery_time_cases():
+    t = [0, 10, 20, 30, 40, 50]
+    assert recovery_time(t, [1, 1, 1, 1, 1, 1], t_fail=10, healthy=0.95) == 0.0   # never dipped
+    assert recovery_time(t, [1, 1, 0.8, 0.9, 1, 1], t_fail=10, healthy=0.95) == 30.0
+    assert math.isnan(recovery_time(t, [1, 1, 0.8, 0.9, 1, 0.7], t_fail=10, healthy=0.95))
+
+
+def test_summarise_failure_counts_only_what_happens_after_the_failure():
+    t = [0, 10, 20, 30]
+    out = summarise_failure(t, [1.0, 1.0, 0.6, 0.8], detection_times=[5, 25, 28], t_fail=10)
+    assert out["failure_t_s"] == 10
+    assert out["min_fresh_after_failure"] == 0.6
+    assert out["detections_after_failure"] == 2
+    assert out["time_to_detect_after_failure_s"] == 15
+    assert math.isnan(out["recovery_s"])
+
+
+def test_summarise_failure_without_failure_is_all_nan():
+    out = summarise_failure([0, 1], [1, 1], [0.5], t_fail=None)
+    assert all(math.isnan(v) for v in out.values())

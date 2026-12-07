@@ -3,7 +3,16 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
-from swarm.partition import Region, StaticPartition, assign_regions, lawnmower, strip_partition
+from swarm.partition import (
+    ReassignOnFailure,
+    Region,
+    StaticPartition,
+    assign_min_cost,
+    assign_regions,
+    lawnmower,
+    lawnmower_from,
+    strip_partition,
+)
 from swarm.world import CoverageGrid
 
 
@@ -59,8 +68,52 @@ def test_static_partition_gives_each_drone_a_different_strip():
         assert all(planner.regions[idx].contains(*w) for w in plan)
 
 
-def test_repeats_reverse_so_next_pass_starts_where_last_ended():
+def test_repeats_loop_back_to_the_same_start_corner():
+    """Looped sweeps (not back-and-forth) so every cell has the same revisit gap."""
     planner = StaticPartition(100, 100, spacing=50, repeats=2)
     plan = planner.plan([(50, 0)])[0]
     half = len(plan) // 2
-    assert np.allclose(plan[half], plan[half - 1])
+    assert all(np.allclose(a, b) for a, b in zip(plan[:half], plan[half:]))
+
+
+# --- Week 3: reassign on failure ------------------------------------------
+
+
+def test_assign_min_cost_finds_cheapest_matching():
+    cost = np.array([[1, 9, 9], [9, 9, 1], [9, 1, 9]])
+    assert assign_min_cost(cost) == [0, 2, 1]
+
+
+def test_lawnmower_from_starts_at_nearest_corner_and_covers_same_ground():
+    r = Region(0, 100, 0, 400)
+    base = lawnmower(r, 45)
+    for start in [(0, 0), (100, 0), (0, 400), (100, 400)]:
+        wps = lawnmower_from(r, 45, start)
+        assert np.linalg.norm(wps[0] - np.array(start)) < 30          # begins in that corner
+        assert sorted(map(tuple, np.round(wps, 6))) == sorted(map(tuple, np.round(base, 6)))
+
+
+def test_reassign_initial_plan_is_identical_to_static():
+    starts = [(100, 0), (200, 0), (300, 0)]
+    a = StaticPartition(400, 400, 45).plan(starts)
+    b = ReassignOnFailure(400, 400, 45).plan(starts)
+    assert all(np.allclose(np.array(p), np.array(q)) for p, q in zip(a, b))
+
+
+def test_replan_splits_arena_among_survivors_and_keeps_them_close():
+    planner = ReassignOnFailure(400, 400, 45)
+    planner.plan([(100, 0), (200, 0), (300, 0)])
+    # Drone 1 (middle strip) lost; drone 0 is in the left strip, drone 2 in the right.
+    plans = planner.replan({0: (60, 200), 2: (330, 200)})
+    assert sorted(plans) == [0, 2]
+    left, right = Region(0, 200, 0, 400), Region(200, 400, 0, 400)
+    assert all(left.contains(*w) for w in plans[0])      # each survivor widens its own side
+    assert all(right.contains(*w) for w in plans[2])
+
+
+def test_replan_with_one_survivor_covers_whole_arena():
+    planner = ReassignOnFailure(400, 400, 45)
+    plans = planner.replan({2: (300, 100)})
+    xs = [w[0] for w in plans[2]]
+    assert min(xs) < 30 and max(xs) > 370
+    assert planner.replan({}) == {}

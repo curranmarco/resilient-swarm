@@ -12,6 +12,12 @@ class Drone:
 
     Battery is a fraction in [0, 1] drained at a constant rate while alive
     (hovering costs the same as flying, which is close enough for multirotors).
+
+    Two flags describe its state, because a drone can drop out in two ways:
+      alive    physically flying (False after a crash / battery death)
+      link_up  its datalink works, so its observations and heartbeats reach
+               the team (False after a comms loss)
+    Only a drone that is both alive and linked contributes to the mission.
     """
 
     id: int
@@ -21,9 +27,28 @@ class Drone:
     drain_per_s: float = 1.0 / 900   # full battery lasts 15 min
     waypoints: list[np.ndarray] = field(default_factory=list)
     alive: bool = True
+    link_up: bool = True
+    home: np.ndarray | None = None   # launch point; defaults to the start position
 
     def __post_init__(self):
         self.pos = np.asarray(self.pos, dtype=float)
+        self.home = self.pos.copy() if self.home is None else np.asarray(self.home, dtype=float)
+
+    @property
+    def contributing(self) -> bool:
+        """True if this drone's sensing and heartbeats reach the team."""
+        return self.alive and self.link_up
+
+    def fail_battery(self) -> None:
+        """Battery death: the drone stops where it is."""
+        self.battery = 0.0
+        self.alive = False
+        self.waypoints = []
+
+    def fail_comms(self) -> None:
+        """Datalink loss: the drone drops the mission and returns to launch."""
+        self.link_up = False
+        self.set_waypoints([self.home])
 
     def set_waypoints(self, waypoints) -> None:
         self.waypoints = [np.asarray(w, dtype=float) for w in waypoints]
